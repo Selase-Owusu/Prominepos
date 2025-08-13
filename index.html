@@ -1,0 +1,227 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>MiniPOS</title>
+<link rel="manifest" href="manifest.json">
+<style>
+body { font-family: Arial, sans-serif; max-width: 500px; margin: auto; padding: 10px; }
+h1, h2 { text-align: center; }
+input, button, select { width: 100%; padding: 8px; margin: 5px 0; font-size: 1em; }
+table { width: 100%; border-collapse: collapse; margin-top: 10px; }
+th, td { padding: 6px; border: 1px solid #ccc; text-align: center; }
+#receipt { border: 1px dashed #333; padding: 10px; margin-top: 20px; }
+.action-btn { padding: 5px 10px; }
+</style>
+<script>
+  // Check if userRole is set in sessionStorage
+  const userRole = sessionStorage.getItem('userRole');
+
+  if (!userRole) {
+    // If no userRole found, redirect to login page
+    window.location.href = 'login.html';
+  }
+</script>
+</head>
+<body>
+
+<h1>MiniPOS</h1>
+
+<!-- Product Search -->
+<label>Search Product:</label>
+<input type="text" id="searchProduct" oninput="searchProducts()" placeholder="Type product name...">
+<select id="productList" onchange="selectProduct()"></select>
+
+<!-- Manual Entry -->
+<label>Item Name:</label>
+<input type="text" id="itemName">
+
+<label>Unit Price:</label>
+<input type="number" id="itemPrice">
+
+<label>Quantity:</label>
+<input type="number" id="itemQty" value="1">
+
+<button onclick="addItem()">Add to Cart</button>
+<hr>
+
+<h2>Cart</h2>
+<table id="cartTable">
+<thead>
+<tr>
+    <th>Item</th>
+    <th>Price</th>
+    <th>Qty</th>
+    <th>Total</th>
+    <th>Action</th>
+</tr>
+</thead>
+<tbody></tbody>
+</table>
+
+<label>Discount (%):</label>
+<input type="number" id="discount" value="0" onchange="updateCart()">
+
+<label>Tax (%):</label>
+<input type="number" id="tax" value="0" onchange="updateCart()">
+
+<h3 id="grandTotal">Total: 0.00</h3>
+<button onclick="printReceipt()">Save & Print</button>
+<hr>
+
+<h2>Manage Products</h2>
+<label>Product Name:</label>
+<input type="text" id="newProductName">
+<label>Unit Price:</label>
+<input type="number" id="newProductPrice">
+<button onclick="addProduct()">Add/Update Product</button>
+
+<div id="receipt" style="display:none;"></div>
+
+<script>
+let cart = [];
+let products = JSON.parse(localStorage.getItem("products") || "[]");
+
+function saveProducts() {
+    localStorage.setItem("products", JSON.stringify(products));
+}
+
+function searchProducts() {
+    let search = document.getElementById("searchProduct").value.toLowerCase();
+    let select = document.getElementById("productList");
+    select.innerHTML = "";
+    products
+        .filter(p => p.name.toLowerCase().includes(search))
+        .forEach(p => {
+            let opt = document.createElement("option");
+            opt.value = p.name;
+            opt.textContent = `${p.name} - ${p.price.toFixed(2)}`;
+            select.appendChild(opt);
+        });
+}
+
+function selectProduct() {
+    let name = document.getElementById("productList").value;
+    let prod = products.find(p => p.name === name);
+    if (prod) {
+        document.getElementById("itemName").value = prod.name;
+        document.getElementById("itemPrice").value = prod.price;
+        document.getElementById("itemQty").value = 1;
+    }
+}
+
+function addProduct() {
+    let name = document.getElementById("newProductName").value.trim();
+    let price = parseFloat(document.getElementById("newProductPrice").value);
+    if (!name || isNaN(price)) {
+        alert("Enter valid product details");
+        return;
+    }
+    let existing = products.find(p => p.name.toLowerCase() === name.toLowerCase());
+    if (existing) {
+        existing.price = price;
+    } else {
+        products.push({ name, price });
+    }
+    saveProducts();
+    document.getElementById("newProductName").value = "";
+    document.getElementById("newProductPrice").value = "";
+    searchProducts();
+}
+
+function addItem() {
+    let name = document.getElementById("itemName").value.trim();
+    let price = parseFloat(document.getElementById("itemPrice").value);
+    let qty = parseInt(document.getElementById("itemQty").value);
+    if (!name || isNaN(price) || isNaN(qty)) {
+        alert("Please fill all fields correctly.");
+        return;
+    }
+    cart.push({ name, price, qty });
+    updateCart();
+}
+
+function updateCart() {
+    let tbody = document.querySelector("#cartTable tbody");
+    tbody.innerHTML = "";
+    let subtotal = 0;
+
+    cart.forEach((item, index) => {
+        let total = item.price * item.qty;
+        subtotal += total;
+        let row = document.createElement("tr");
+        row.innerHTML = `
+            <td>${item.name}</td>
+            <td><input type="number" value="${item.price}" onchange="editPrice(${index}, this.value)"></td>
+            <td><input type="number" value="${item.qty}" onchange="editQty(${index}, this.value)"></td>
+            <td>${total.toFixed(2)}</td>
+            <td><button class="action-btn" onclick="removeItem(${index})">X</button></td>
+        `;
+        tbody.appendChild(row);
+    });
+
+    let discount = parseFloat(document.getElementById("discount").value) || 0;
+    let tax = parseFloat(document.getElementById("tax").value) || 0;
+
+    let discounted = subtotal - (subtotal * (discount / 100));
+    let taxed = discounted + (discounted * (tax / 100));
+
+    document.getElementById("grandTotal").textContent = "Total: " + taxed.toFixed(2);
+}
+
+function editPrice(index, newPrice) {
+    cart[index].price = parseFloat(newPrice) || 0;
+    updateCart();
+}
+
+function editQty(index, newQty) {
+    cart[index].qty = parseInt(newQty) || 1;
+    updateCart();
+}
+
+function removeItem(index) {
+    cart.splice(index, 1);
+    updateCart();
+}
+
+function printReceipt() {
+    let receipt = document.getElementById("receipt");
+    let now = new Date();
+    let html = `<h2>Receipt</h2><p>${now.toLocaleString()}</p><hr>`;
+    let subtotal = 0;
+
+    cart.forEach(item => {
+        html += `<p>${item.name} - ${item.qty} × ${item.price.toFixed(2)} = ${(item.price * item.qty).toFixed(2)}</p>`;
+        subtotal += item.price * item.qty;
+    });
+
+    let discount = parseFloat(document.getElementById("discount").value) || 0;
+    let tax = parseFloat(document.getElementById("tax").value) || 0;
+
+    let discounted = subtotal - (subtotal * (discount / 100));
+    let taxed = discounted + (discounted * (tax / 100));
+
+    html += `<hr><p>Subtotal: ${subtotal.toFixed(2)}</p>`;
+    html += `<p>Discount: ${discount}%</p>`;
+    html += `<p>Tax: ${tax}%</p>`;
+    html += `<h3>Total: ${taxed.toFixed(2)}</h3><p>Thank you!</p>`;
+
+    receipt.innerHTML = html;
+    receipt.style.display = "block";
+
+    window.print();
+}
+
+// Init product list
+searchProducts();
+
+// Register Service Worker for PWA
+if ('serviceWorker' in navigator) {
+    navigator.serviceWorker.register('sw.js').catch(err => console.error('SW fail:', err));
+}
+</script>
+
+</body>
+</html>
